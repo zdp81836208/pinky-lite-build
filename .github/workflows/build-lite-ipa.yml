@@ -1,0 +1,56 @@
+name: Build Pinky Lite IPA (unsigned)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/build-lite-ipa.yml"
+      - "pinky-lite-shadowrocket.patch"
+
+jobs:
+  build-lite:
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Clone upstream Pinky and apply patch
+        run: |
+          git clone --depth 1 https://github.com/DIYgod/pinky pinky
+          cd pinky
+          git apply ../pinky-lite-shadowrocket.patch
+          git diff --stat
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: pinky/go.mod
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Build Pinky Lite (unsigned)
+        working-directory: pinky
+        env:
+          PINKY_SIGN: "0"
+        run: ios/build.sh lite
+
+      - name: Package unsigned IPA
+        run: |
+          APP=$(find pinky/ios/app/build/dd/Build/Products -maxdepth 2 -name "PinkyLite.app" -type d | head -1)
+          echo "app: $APP"
+          test -n "$APP"
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qry PinkyLite-unsigned.ipa Payload
+          ls -lh PinkyLite-unsigned.ipa
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "Payload/PinkyLite.app/Info.plist" || true
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PinkyLite-unsigned-ipa
+          path: PinkyLite-unsigned.ipa
+          if-no-files-found: error
